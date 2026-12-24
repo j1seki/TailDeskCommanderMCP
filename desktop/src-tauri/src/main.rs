@@ -2,6 +2,7 @@
 
 mod runtime;
 mod settings;
+mod status_tray;
 mod updates;
 
 use serde::{Deserialize, Serialize};
@@ -16,11 +17,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent,
-};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 const TAILSCALE_DOWNLOAD: &str = "https://tailscale.com/download";
@@ -152,6 +149,7 @@ type GatewayState = Mutex<Gateway>;
 
 fn notify(app: &AppHandle, state: &Gateway) {
     let _ = app.emit("gateway-state", &state.snapshot);
+    status_tray::gateway_changed(app, &state.snapshot);
 }
 
 fn timestamp() -> u64 {
@@ -553,7 +551,7 @@ fn clear_activity(app: AppHandle, managed: State<'_, GatewayState>) {
 fn copy_value(app: AppHandle, managed: State<'_, GatewayState>, field: &str) -> Result<(), String> {
     let state = managed.lock().unwrap();
     let value = match field {
-        "url" => state.snapshot.url.clone(),
+        "url" if state.snapshot.phase == Phase::Running => state.snapshot.url.clone(),
         "clientId" => state.snapshot.client_id.clone(),
         "geminiClientId" => state.snapshot.gemini_client_id.clone(),
         "activity" => Some(
@@ -699,33 +697,7 @@ fn main() {
             updates::cancel_update
         ])
         .setup(|app| {
-            let show =
-                MenuItem::with_id(app, "show", "Open Desktop Commander", true, None::<&str>)?;
-            let stop_item = MenuItem::with_id(app, "stop", "Stop connection", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &stop_item, &quit])?;
-            let tray = TrayIconBuilder::with_id("desktop-commander")
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Desktop Commander Connect")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => show_window(app),
-                    "stop" => stop(app, false),
-                    "quit" => stop(app, true),
-                    _ => (),
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_window(tray.app_handle());
-                    }
-                })
-                .build(app);
+            let tray = status_tray::setup(app);
             let managed = app.state::<GatewayState>();
             let mut state = managed.lock().unwrap();
             state.snapshot.can_hide = tray.is_ok();
@@ -747,6 +719,7 @@ fn main() {
                     format!("Saved settings could not be loaded. Using defaults. {error}"),
                 ),
             }
+            status_tray::gateway_changed(app.handle(), &state.snapshot);
             #[cfg(windows)]
             if let Some(message) = updates::clean_portable_helpers() {
                 record(app.handle(), &mut state, "warning", "Updates", message);

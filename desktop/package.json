@@ -1,6 +1,6 @@
 {
   "name": "desktop-commander-connect",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,8 +10,6 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.2.9",
-    "@fontsource-variable/geist-mono": "^5.2.8",
     "@radix-ui/react-switch": "^1.2.7",
     "@tauri-apps/api": "^2.11.0",
     "lucide-react": "^0.577.0",

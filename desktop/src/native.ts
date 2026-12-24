@@ -6,6 +6,8 @@ export type Level = 'info' | 'warning' | 'error';
 export type Tunnel = 'tailscale' | 'cloudflare';
 export type Client = 'chatgpt' | 'gemini';
 export type Check = 'waiting' | 'passed' | 'failed';
+export type Page = 'overview' | 'setup' | 'activity' | 'settings' | 'updates';
+type PageRequest = Page | Client;
 
 export interface Settings {
   funnelPort: number | null;
@@ -68,6 +70,7 @@ export const native = {
   downloadUpdate: () => invoke<void>('download_update'),
   cancelUpdate: () => invoke<void>('cancel_update'),
   onUpdate: (fn: (value: UpdateStatus) => void) => listen<UpdateStatus>('update-status', event => fn(event.payload)),
+  onPage: (fn: (value: PageRequest) => void) => listen<PageRequest>('open-page', event => fn(event.payload)),
   onState: (fn: (value: GatewayState) => void) => listen<GatewayState>('gateway-state', event => fn(event.payload)),
   onActivity: (fn: (value: ActivityEntry) => void) => listen<ActivityEntry>('gateway-activity', event => fn(event.payload)),
   onClear: (fn: (id: number) => void) => listen<number>('gateway-activity-cleared', event => fn(event.payload)),

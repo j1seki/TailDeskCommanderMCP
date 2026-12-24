@@ -11,10 +11,10 @@
     "windows": [
       {
         "title": "Desktop Commander Connect",
-        "width": 1110,
-        "height": 820,
-        "minWidth": 615,
-        "minHeight": 585,
+        "width": 920,
+        "height": 655,
+        "minWidth": 590,
+        "minHeight": 490,
         "center": true
       }
     ],

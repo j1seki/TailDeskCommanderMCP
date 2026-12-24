@@ -36,6 +36,24 @@ pub type StateLock = Mutex<UpdateState>;
 
 fn notify(app: &AppHandle, state: &UpdateState) {
     let _ = app.emit("update-status", &state.status);
+    let status = &state.status;
+    let version = status.version.as_deref().unwrap_or_default();
+    let label = match status.phase {
+        Phase::Idle => "Updates…".into(),
+        Phase::Checking => "Updates: Checking…".into(),
+        Phase::Current => "Updates: Up to date".into(),
+        Phase::Available if status.message.is_some() => {
+            "Updates: Download or installation failed".into()
+        }
+        Phase::Available => format!("Updates: v{version} available"),
+        Phase::Downloading => status.progress.map_or_else(
+            || "Updates: Downloading…".into(),
+            |progress| format!("Updates: Downloading ({progress}%)"),
+        ),
+        Phase::Ready => format!("Updates: v{version} ready to install"),
+        Phase::Error => "Updates: Check failed".into(),
+    };
+    crate::status_tray::update_changed(app, label, status.phase == Phase::Ready);
 }
 
 #[tauri::command]

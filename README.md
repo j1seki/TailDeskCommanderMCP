@@ -34,14 +34,14 @@ AppImages may need executable permission after download. The macOS builds are ad
 
 1. For a stable URL, install [Tailscale](https://tailscale.com/download), sign in, and enable [Funnel](https://tailscale.com/docs/features/tailscale-funnel) when prompted. For a temporary URL, install [cloudflared](https://developers.cloudflare.com/tunnel/downloads/) and select **Cloudflare Quick Tunnel** in **Settings**.
 2. Download the [package for your platform](#download-desktop-commander-connect). Extract the ZIP on macOS. Open **Desktop Commander Connect**, save your tunnel choice, then click **Start connection**.
-3. Open **Client setup**, select **ChatGPT** or **Gemini**, and copy the server URL and credentials for your client.
+3. Open **Clients**, select **ChatGPT** or **Gemini**, and copy the server URL and credentials for your client.
    - **ChatGPT** — Open **Plugins → Add custom MCP server**, paste the `/mcp` URL, and select **OAuth**. Enter the ChatGPT client ID and secret.
    - **Gemini** — In the Gemini web app, open **Settings → Connected Apps → Custom apps** and paste the same `/mcp` URL. Under **Advanced features → Show more**, enter the Gemini client ID and secret. [Gemini eligibility and setup](https://support.google.com/gemini/answer/17209137)
 4. When the Desktop Commander sign-in page opens, paste the **Login password** for the selected client and click **Authorize**. The desktop app can stay in the tray while you use either client on another device.
 
 The portable app supplies its own Node runtime. The **Settings** tab controls the connection and tray behavior. Use the MCP tools `get_config` and `set_config_value` for Desktop Commander settings such as allowed directories. Authorized clients can run file and terminal operations with the permissions of the account running the app.
 
-Quick Tunnels receive a new URL each time they start. Add the new URL in ChatGPT or Gemini when it changes. Use **Settings → About and updates** to see the version and queue a signed update for the next time you quit.
+Quick Tunnels receive a new URL each time they start. Add the new URL in ChatGPT or Gemini when it changes. Use **Settings → Updates** to see the version and queue a signed update for the next time you quit.
 
 See the desktop guide for development prerequisites and build commands. [Build portable packages](desktop/README.md#build-portable-packages)
 

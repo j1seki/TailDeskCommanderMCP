@@ -1,22 +1,20 @@
 import * as Switch from '@radix-ui/react-switch';
 import {
-  Activity, ArrowRight, ArrowUpRight, Cable, Check, ChevronRight, CircleAlert, Clipboard, Clock3, Copy, Download,
-  KeyRound, LayoutDashboard, Link2, ListFilter, LoaderCircle, LockKeyhole, PanelTopClose, Play, Search,
-  Settings2, ShieldCheck, Square, Terminal, Trash2,
+  Activity, ArrowUpRight, Cable, Check, CircleAlert, Clipboard, Copy, Download, Link2, ListFilter,
+  LoaderCircle, LockKeyhole, PanelTopClose, Play, Search, Settings2, Square, Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { native } from './native';
-import type { ActivityEntry, Check as CheckState, Client, CopyField, Destination, GatewayState, Level, Phase, Settings, Tunnel, UpdateStatus } from './native';
+import type { ActivityEntry, Check as CheckState, Client, CopyField, Destination, GatewayState, Level, Page, Phase, Settings, Tunnel, UpdateStatus } from './native';
 
 const navigation = [
-  { id: 'overview', name: 'Overview', icon: LayoutDashboard, description: 'Start, stop, and check your MCP connection.' },
-  { id: 'setup', name: 'Client setup', icon: Cable, description: 'Connect ChatGPT or Gemini to Desktop Commander.' },
-  { id: 'activity', name: 'Activity', icon: Activity, description: 'Review tunnel, OAuth, and MCP events.' },
-  { id: 'settings', name: 'Settings', icon: Settings2, description: 'Manage the tunnel, updates, and window behavior.' },
+  { id: 'overview', name: 'Connection', icon: Link2 },
+  { id: 'setup', name: 'Clients', icon: Cable },
+  { id: 'activity', name: 'Activity', icon: Activity },
+  { id: 'settings', name: 'Settings', icon: Settings2 },
 ] as const;
 
-type Page = typeof navigation[number]['id'];
 type Actions = {
   go: (page: Page) => void;
   run: (task: () => Promise<unknown>, success?: string) => void;
@@ -34,8 +32,8 @@ const phaseLabels: Record<Phase, string> = {
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-function Status({ phase }: { phase: Phase }) {
-  return <span className={`status ${phase}`}><span className="dot" />{phaseLabels[phase]}</span>;
+function Status({ phase, awaitingApproval }: { phase: Phase, awaitingApproval: boolean }) {
+  return <span className={`status ${phase}`}><span className="dot" />{awaitingApproval ? 'Waiting for approval' : phaseLabels[phase]}</span>;
 }
 
 function CopyButton({ field, label, copy, disabled }: { field: CopyField, label: string, copy: Actions['copy'], disabled?: boolean }) {
@@ -75,13 +73,14 @@ function CheckResult({ status }: { status: CheckState }) {
 
 function ConnectionChecks({ state }: { state: GatewayState }) {
   const { https, chatgptOauth, chatgptMcp, geminiOauth, geminiMcp } = state.diagnostics;
+  const running = state.phase === 'running';
   return <section className="panel">
-    <div className="panel-heading"><div><h2>Connection checks</h2><p>HTTPS is checked from this computer. Client checks update when each app connects.</p></div><ShieldCheck /></div>
+    <div className="panel-heading"><h2>Connection checks</h2><div className="inline-status">Public HTTPS {running ? <CheckResult status={https} /> : <span className="muted">—</span>}</div></div>
     <div className="checks">
-      <div><strong>HTTPS endpoint</strong><CheckResult status={https} /></div>
       <table><thead><tr><th scope="col">Client</th><th scope="col">OAuth exchange</th><th scope="col">MCP session</th></tr></thead>
-        <tbody><tr><th scope="row">ChatGPT</th><td><CheckResult status={chatgptOauth} /></td><td><CheckResult status={chatgptMcp} /></td></tr>
-          <tr><th scope="row">Gemini</th><td><CheckResult status={geminiOauth} /></td><td><CheckResult status={geminiMcp} /></td></tr></tbody></table>
+        <tbody>{([['ChatGPT', chatgptOauth, chatgptMcp], ['Gemini', geminiOauth, geminiMcp]] as const).map(([name, oauth, mcp]) => <tr key={name}>
+          <th scope="row">{name}</th><td>{running ? <CheckResult status={oauth} /> : '—'}</td><td>{running ? <CheckResult status={mcp} /> : '—'}</td>
+        </tr>)}</tbody></table>
     </div>
   </section>;
 }
@@ -112,37 +111,30 @@ function Overview({ state, entries, actions }: { state: GatewayState, entries: A
   }
 
   return <div className="stack">
-    <section className={`connection-panel ${state.phase}`} aria-labelledby="connection-title">
-      <div className="connection-top">
-        <div className="connection-icon"><Link2 /></div>
-        <Status phase={state.phase} />
-      </div>
-      <div className="connection-heading">
-        <div><h2 id="connection-title">MCP connection</h2><p>{tunnelNames[tunnel]}{tunnel === 'cloudflare' ? ' · Temporary public URL' : ''}</p></div>
-        <button className={`button ${inProgress ? 'secondary' : 'primary'}`} disabled={pending || stopping} onClick={() => void toggle()}>
-          {stopping ? <LoaderCircle className="spin" /> : inProgress ? <Square /> : <Play />}{!installed && !inProgress ? 'Set up tunnel' : buttonLabel}
-        </button>
-      </div>
-      <div className="endpoint">
-        <div><span className="field-label">Server URL</span><code>{running && state.url ? state.url : 'Available when the tunnel starts'}</code></div>
-        <CopyButton field="url" label="server URL" copy={actions.copy} disabled={!running} />
-      </div>
-    </section>
+    <header className="view-heading"><h1>MCP connection</h1>
+      <button className={`button ${inProgress ? 'secondary' : 'primary'}`} disabled={pending || stopping} onClick={() => void toggle()}>
+        {stopping ? <LoaderCircle className="spin" /> : inProgress ? <Square /> : <Play />}{!installed && !inProgress ? 'Set up tunnel…' : buttonLabel}
+      </button>
+    </header>
     <Notice state={state} actions={actions} />
-    <div className="metrics">
-      <section className="panel metric"><div className="metric-icon"><ShieldCheck /></div><div><h2>{tunnelNames[tunnel]}</h2><p>{installed ? 'Installed on this computer' : `Install ${tunnel === 'cloudflare' ? 'cloudflared' : 'Tailscale'} to get started`}</p></div><button className="icon-button" aria-label="Open client setup" onClick={() => actions.go('setup')}><ChevronRight /></button></section>
-      <section className="panel metric"><div className="metric-icon"><Clock3 /></div><div><h2>Current session</h2><p>{state.startedAt ? `Started at ${clock.format(state.startedAt)}` : 'Connection inactive'}</p></div></section>
-    </div>
+    <dl className="connection-details">
+      <div><dt>Tunnel</dt><dd>{tunnelNames[tunnel]}{tunnel === 'cloudflare' && <span className="muted"> · Temporary URL</span>}</dd>
+        <button className="text-button" type="button" onClick={() => actions.go('settings')}>Change…</button></div>
+      <div><dt>Server URL</dt><dd>{running && state.url ? <code>{state.url}</code> : <span className="muted">Available when the tunnel starts</span>}</dd>
+        <CopyButton field="url" label="server URL" copy={actions.copy} disabled={!running || !state.url} /></div>
+      {state.startedAt && <div><dt>Started</dt><dd>{clock.format(state.startedAt)}</dd></div>}
+    </dl>
     <ConnectionChecks state={state} />
-    <section className="panel recent">
-      <div className="panel-heading"><div><h2>Recent activity</h2><p>Connection and server events</p></div><button className="text-button" onClick={() => actions.go('activity')}>View all <ArrowRight /></button></div>
-      <LogRows entries={entries.slice(-4).reverse()} empty="Start a connection to see activity here." />
-    </section>
+    {entries.length > 0 && <section className="panel recent">
+      <div className="panel-heading"><h2>Recent activity</h2><button className="text-button" onClick={() => actions.go('activity')}>Open activity log</button></div>
+      <LogRows entries={entries.slice(-3).reverse()} empty="" />
+    </section>}
   </div>;
 }
 
-function Setup({ state, actions }: { state: GatewayState, actions: Actions }) {
-  const [provider, setProvider] = useState<Client>('chatgpt');
+function Setup({ state, actions, provider, setProvider }: {
+  state: GatewayState, actions: Actions, provider: Client, setProvider: (value: Client) => void;
+}) {
   const [confirm, setConfirm] = useState(false);
   const gemini = provider === 'gemini';
   const name = gemini ? 'Gemini' : 'ChatGPT';
@@ -157,39 +149,41 @@ function Setup({ state, actions }: { state: GatewayState, actions: Actions }) {
   ];
 
   return <div className="stack">
+    <header className="view-heading"><h1>Client setup</h1>
+      <div className="client-choice" role="group" aria-label="Client to connect">
+        <button type="button" aria-pressed={!gemini} onClick={() => setProvider('chatgpt')}>ChatGPT</button>
+        <button type="button" aria-pressed={gemini} onClick={() => setProvider('gemini')}>Gemini</button>
+      </div>
+    </header>
     <Notice state={state} actions={actions} />
-    <div className="client-choice" role="group" aria-label="Client to connect">
-      <button type="button" aria-pressed={!gemini} onClick={() => { setProvider('chatgpt'); setConfirm(false); }}>ChatGPT</button>
-      <button type="button" aria-pressed={gemini} onClick={() => { setProvider('gemini'); setConfirm(false); }}>Gemini</button>
-    </div>
     <div className="setup-grid">
-      <div className="stack">
-        <section className="panel step"><span className="step-index">1</span><div>
-          <h2>{quick ? 'Install cloudflared' : 'Install and sign in to Tailscale'}</h2>
-          <p>{quick ? 'Start the connection from Overview. Each new Quick Tunnel URL needs a new client link.' : 'Sign in on the computer you want to control, then start the MCP connection from Overview.'}</p>
+      <section aria-labelledby="setup-instructions">
+        <h2 id="setup-instructions">Connect {name}</h2>
+        <ol className="steps">
+        <li><h3>{installed ? 'Start the connection' : quick ? 'Install cloudflared' : 'Install and sign in to Tailscale'}</h3>
+          <p>{quick ? 'Start the tunnel from Connection. Link the client again if the URL changes.' : 'Start Tailscale Funnel from Connection.'}</p>
           <div className="row-actions">
-            <button className="text-button" onClick={() => actions.open(quick ? 'cloudflared' : 'tailscale')}>Get {quick ? 'cloudflared' : 'Tailscale'} <ArrowUpRight /></button>
-            {installed ? <span className="confirmed"><Check /> Installed</span> : <button className="text-button" onClick={() => actions.run(native.state)}>Check again</button>}
+            {installed ? <button className="text-button" onClick={() => actions.go('overview')}>Open Connection</button> : <>
+              <button className="text-button" onClick={() => actions.open(quick ? 'cloudflared' : 'tailscale')}>Get {quick ? 'cloudflared' : 'Tailscale'} <ArrowUpRight /></button>
+              <button className="text-button" onClick={() => actions.run(native.state)}>Check again</button>
+            </>}
           </div>
-        </div></section>
-        <section className="panel step"><span className="step-index">2</span><div>
-          <h2>Add the server in {name}</h2>
+        </li>
+        <li><h3>Add the server in {name}</h3>
           {gemini
             ? <p>Open <strong>Settings → Connected Apps → Custom apps</strong>. Enter the server URL, then use <strong>Advanced features → Show more</strong> to enter the client ID and secret.</p>
             : <p>Open <strong>Plugins → Add custom MCP server</strong>. Paste the server URL, choose <strong>OAuth</strong>, and enter the client ID and secret.</p>}
           <button className="text-button" onClick={() => actions.open(provider)}>Open {name} <ArrowUpRight /></button>
-        </div></section>
-        <section className="panel step"><span className="step-index">3</span><div>
-          <h2>Authorize the connection</h2><p>When Desktop Commander opens in your browser, paste the login password and select <strong>Authorize</strong>.</p>
-        </div></section>
-      </div>
+        </li>
+        <li><h3>Authorize</h3><p>When Desktop Commander opens in your browser, paste the login password and select <strong>Authorize</strong>.</p></li>
+        </ol>
+      </section>
       <section className="panel credentials">
-        <div className="panel-heading"><div className="icon-heading"><div className="metric-icon"><KeyRound /></div><div><h2>Connection values</h2><p>Copy into the matching {name} fields.</p></div></div></div>
+        <div className="panel-heading"><h2>Connection values</h2></div>
         {credentials.map(({ field, label, value }) => <div className="credential" key={field}>
           <div><span className="field-label">{label}</span><code>{running ? value : 'Available after startup'}</code></div>
           <CopyButton field={field} label={label} copy={actions.copy} disabled={!running} />
         </div>)}
-        {!running && <div className="credential-footer"><button className="text-button" onClick={() => actions.go('overview')}>Go to connection controls <ArrowRight /></button></div>}
         <div className="credential-hint"><LockKeyhole /> Keep the client secret and login password private.</div>
         {running && <div className="credential-footer revoke-actions">
           {confirm ? <><p>This ends {name} sessions and invalidates its tokens. You can link it again with the same credentials.</p><div className="row-actions">
@@ -217,22 +211,27 @@ function ActivityPage({ entries, actions }: { entries: ActivityEntry[], actions:
   const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase();
   const visible = entries.filter(entry => (!filter || entry.level === filter) && `${entry.source} ${entry.message}`.toLowerCase().includes(term)).reverse();
-  return <section className="panel activity-panel">
-    <div className="panel-heading"><div><h2>Session log</h2><p>{visible.length} {visible.length === 1 ? 'entry' : 'entries'}</p></div><div className="row-actions log-actions">
+  return <section className="stack activity-view">
+    <header className="view-heading"><h1>Activity</h1><div className="row-actions log-actions">
       <button className="button secondary small" disabled={!entries.length} onClick={() => void actions.copy('activity', 'Redacted activity log')}><Clipboard />Copy redacted log</button>
       <button className="button quiet small" disabled={!entries.length} onClick={() => actions.run(native.clearActivity, 'Activity cleared')}><Trash2 />Clear</button>
-    </div></div>
+    </div></header>
     <div className="log-filters">
       <label className="input-wrap"><Search /><input type="search" aria-label="Search activity" placeholder="Search activity" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <label className="input-wrap"><ListFilter /><select aria-label="Log level" value={filter} onChange={event => setFilter(event.target.value as Level | '')}>
         <option value="">All levels</option><option value="info">Info</option><option value="warning">Warning</option><option value="error">Error</option>
       </select></label>
     </div>
-    <LogRows entries={visible} empty={entries.length ? 'No activity matches this filter.' : 'Start a connection to collect activity.'} />
+    <div className="activity-list">
+      <div className="log-columns" aria-hidden="true"><span>Time</span><span>Level</span><span>Source</span><span>Event</span></div>
+      <LogRows entries={visible} empty={entries.length ? 'No activity matches this filter.' : 'Start a connection to collect activity.'} />
+    </div>
   </section>;
 }
 
-function UpdatePanel({ version, status, actions }: { version: string; status: UpdateStatus; actions: Actions }) {
+function UpdatePanel({ version, status, autoCheck, setAutoCheck, actions }: {
+  version: string; status: UpdateStatus; autoCheck: boolean; setAutoCheck: (value: boolean) => void; actions: Actions;
+}) {
   const downloading = status.phase === 'downloading';
   const ready = status.phase === 'ready';
   const message = status.message ?? {
@@ -245,8 +244,8 @@ function UpdatePanel({ version, status, actions }: { version: string; status: Up
     error: 'Update check failed.',
   }[status.phase];
 
-  return <section className="panel preferences" aria-label="About and updates">
-    <div className="panel-heading"><div><h2>About and updates</h2><p>Desktop Commander Connect v{version}</p></div><Download /></div>
+  return <section className="panel preferences" id="updates" tabIndex={-1} aria-labelledby="update-heading">
+    <div className="panel-heading"><h2 id="update-heading">Updates</h2><span className="muted">Version {version}</span></div>
     <div className="update-controls">
       <p role="status">{message}</p>
       {downloading && <progress aria-label="Update download" max={100} value={status.progress ?? undefined} />}
@@ -256,6 +255,9 @@ function UpdatePanel({ version, status, actions }: { version: string; status: Up
         {!ready && !downloading && <button className="button secondary small" type="button" disabled={status.phase === 'checking'} onClick={() => actions.run(native.checkUpdates)}>Check for updates</button>}
         <button className="text-button" type="button" onClick={() => actions.open('releases')}>GitHub Releases <ArrowUpRight /></button>
       </div>
+    </div>
+    <div className="form-row"><div><label htmlFor="auto-updates">Check for updates at startup</label></div>
+      <Switch.Root id="auto-updates" className="switch" checked={autoCheck} onCheckedChange={setAutoCheck}><Switch.Thumb className="switch-thumb" /></Switch.Root>
     </div>
   </section>;
 }
@@ -270,8 +272,12 @@ function SettingsPage({ state, update, actions }: { state: GatewayState; update:
   }
 
   return <form className="stack" onSubmit={save}>
+    <header className="view-heading"><h1>Settings</h1><div className="row-actions">
+      <button className="button quiet" type="button" onClick={() => setDraft({ ...defaults })}>Restore defaults</button>
+      <button className="button primary" type="submit" disabled={!dirty}>Save changes</button>
+    </div></header>
     <section className="panel preferences">
-      <div className="panel-heading"><div><h2>Connection</h2><p>Changes apply the next time you start the connection.</p></div><ShieldCheck /></div>
+      <div className="panel-heading"><h2>Connection</h2><span className="muted">Applies on next start</span></div>
       <div className="form-row"><div><label htmlFor="tunnel">Public tunnel</label><p>{draft.tunnel === 'cloudflare' ? 'Every start creates a fresh URL. Connect your clients again when it changes.' : 'Tailscale gives your clients a stable URL while the hostname and port stay the same.'}</p></div>
         <select id="tunnel" value={draft.tunnel} onChange={event => setDraft({ ...draft, tunnel: event.target.value as Tunnel })}>
           <option value="tailscale">Tailscale Funnel</option><option value="cloudflare">Cloudflare Quick Tunnel</option>
@@ -286,30 +292,27 @@ function SettingsPage({ state, update, actions }: { state: GatewayState; update:
         <input id="callback" type="url" spellCheck={false} placeholder="https://chatgpt.com/connector/oauth/…" value={draft.callbackUri} onChange={event => setDraft({ ...draft, callbackUri: event.target.value })} />
       </div>
     </section>
-    <UpdatePanel version={state.version} status={update} actions={actions} />
     <section className="panel preferences">
-      <div className="form-row"><div><label htmlFor="auto-updates">Check for updates at startup</label><p>Install an available update when you choose to quit.</p></div>
-        <Switch.Root id="auto-updates" className="switch" checked={draft.autoCheckUpdates} onCheckedChange={autoCheckUpdates => setDraft({ ...draft, autoCheckUpdates })}><Switch.Thumb className="switch-thumb" /></Switch.Root>
-      </div>
-    </section>
-    <section className="panel preferences">
-      <div className="panel-heading"><div><h2>Window</h2><p>Choose what happens when you close the window.</p></div><PanelTopClose /></div>
+      <div className="panel-heading"><h2>Window</h2></div>
       <div className="form-row"><div><label htmlFor="tray">Keep running in the tray</label><p>{state.canHide ? 'The tray menu can reopen the window or quit the app.' : 'The system tray is unavailable in this desktop session.'}</p></div>
         <Switch.Root id="tray" className="switch" checked={draft.closeToTray} disabled={!state.canHide} onCheckedChange={closeToTray => setDraft({ ...draft, closeToTray })}><Switch.Thumb className="switch-thumb" /></Switch.Root>
       </div>
     </section>
-    <div className="save-bar"><button className="button quiet" type="button" onClick={() => setDraft({ ...defaults })}>Restore defaults</button><button className="button primary" type="submit" disabled={!dirty}>Save changes</button></div>
+    <UpdatePanel version={state.version} status={update} autoCheck={draft.autoCheckUpdates}
+      setAutoCheck={autoCheckUpdates => setDraft({ ...draft, autoCheckUpdates })} actions={actions} />
   </form>;
 }
 
 export function App() {
   const [update, setUpdate] = useState(initialUpdate);
   const [page, setPage] = useState<Page>('overview');
+  const [provider, setProvider] = useState<Client>('chatgpt');
   const [state, setState] = useState<GatewayState>();
   const [entries, setEntries] = useState<ActivityEntry[]>([]);
   const [toast, setToast] = useState<{ message: string, error: boolean }>();
   const cleared = useRef(0);
   const toastTimeout = useRef<number>(undefined);
+  const content = useRef<HTMLElement>(null);
 
   function announce(message: string, error = false) {
     window.clearTimeout(toastTimeout.current);
@@ -328,6 +331,15 @@ export function App() {
     let receivedUpdate = false;
     const subscriptions = Promise.all([
       native.onState(next => { if (active) setState(next); }),
+      native.onPage(next => {
+        if (!active) return;
+        if (next === 'chatgpt' || next === 'gemini') {
+          setProvider(next);
+          setPage('setup');
+        } else {
+          setPage(next);
+        }
+      }),
       native.onUpdate(next => {
         receivedUpdate = true;
         if (active) setUpdate(next);
@@ -353,6 +365,16 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (page === 'updates') {
+      const section = document.getElementById('updates');
+      section?.scrollIntoView({ block: 'start' });
+      section?.focus({ preventScroll: true });
+    } else if (content.current) {
+      content.current.scrollTop = 0;
+    }
+  }, [page, Boolean(state)]);
+
   const actions: Actions = {
     go: setPage,
     run(task, success) {
@@ -371,26 +393,29 @@ export function App() {
     open: link => actions.run(() => native.open(link)),
   };
 
-  const selected = navigation.find(item => item.id === page)!;
+  const view = page === 'updates' ? 'settings' : page;
+  const canHide = !!state?.canHide;
   return <div className="shell">
-    <aside className="sidebar">
-      <div className="brand"><span className="brand-icon"><Terminal /></span><div><strong>Desktop Commander</strong><span>Connect{state?.version ? ` · v${state.version}` : ''}</span></div></div>
-      <nav aria-label="Main navigation">{navigation.map(({ id, icon: Icon, name }) => <button key={id} type="button" aria-label={name} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}><Icon /><span>{name}</span></button>)}</nav>
-      <div className="sidebar-footer">
-        <Status phase={state?.phase ?? 'stopped'} />
-        {(update.phase === 'available' || update.phase === 'ready') && <button className="button quiet" type="button" aria-label="View update" onClick={() => setPage('settings')}><Download /><span>{update.phase === 'ready' ? 'Update ready' : 'Update available'}</span></button>}
-        <button className="button quiet" type="button" aria-label={state?.canHide ? 'Hide to tray' : 'Minimize'} onClick={() => actions.run(native.hide)}><PanelTopClose /><span>{state?.canHide ? 'Hide to tray' : 'Minimize'}</span></button>
-      </div>
-    </aside>
-    <main>
-      <header className="page-header"><h1>{selected.name}</h1><p>{selected.description}</p></header>
-      {!state ? <div className="panel empty"><LoaderCircle className="spin" /><p>Loading Desktop Commander…</p></div> : <>
-        {page === 'overview' && <Overview state={state} entries={entries} actions={actions} />}
-        {page === 'setup' && <Setup state={state} actions={actions} />}
-        {page === 'activity' && <ActivityPage entries={entries} actions={actions} />}
-        {page === 'settings' && <SettingsPage state={state} update={update} actions={actions} />}
-      </>}
+    <header className="window-toolbar">
+      <nav aria-label="Main navigation">{navigation.map(({ id, icon: Icon, name }) => <button key={id} type="button" aria-current={view === id ? 'page' : undefined} onClick={() => setPage(id)}><Icon aria-hidden="true" /><span>{name}</span></button>)}</nav>
+      <button className="button quiet tray-button" type="button" aria-label={canHide ? 'Hide to tray' : 'Minimize'} title={canHide ? 'Hide to tray' : 'Minimize'} onClick={() => actions.run(native.hide)}><PanelTopClose /><span>{canHide ? 'Hide to tray' : 'Minimize'}</span></button>
+    </header>
+    <main ref={content}>
+      <div className="work-area">{!state ? <div className="empty"><LoaderCircle className="spin" /><p>Loading Desktop Commander…</p></div> : <>
+        {view === 'overview' && <Overview state={state} entries={entries} actions={actions} />}
+        {view === 'setup' && <Setup key={provider} state={state} actions={actions} provider={provider} setProvider={setProvider} />}
+        {view === 'activity' && <ActivityPage entries={entries} actions={actions} />}
+        {view === 'settings' && <SettingsPage state={state} update={update} actions={actions} />}
+      </>}</div>
     </main>
-    {toast && <div role="status" className={`toast ${toast.error ? 'error' : ''}`}>{toast.error ? <CircleAlert /> : <Check />}<span>{toast.message}</span></div>}
+    <footer className="status-bar">
+      <Status phase={state?.phase ?? 'stopped'} awaitingApproval={!!state?.setupUrl} />
+      {toast ? <span className={`status-message ${toast.error ? 'error' : ''}`} role="status" title={toast.message}>{toast.message}</span>
+        : state?.phase === 'running' && <span className="status-message muted">{tunnelNames[activeTunnel(state)]}</span>}
+      <div className="status-actions">
+        {(update.phase === 'available' || update.phase === 'ready') && <button className="text-button" type="button" onClick={() => setPage('updates')}><Download /><span>{update.phase === 'ready' ? 'Update ready' : 'Update available'}</span></button>}
+        {state?.version && <span className="muted">v{state.version}</span>}
+      </div>
+    </footer>
   </div>;
 }
